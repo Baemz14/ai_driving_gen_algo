@@ -2,6 +2,7 @@ import pygame as pg
 from src.car_simulation.car_sim import CarSim
 import time
 import numpy as np
+from src.renderer import Renderer
 
 # right now im just squashing all game logic into one file for prototyping,
 # the main point of this project is the neural network and genetic algorithm to teach it to play this game
@@ -17,11 +18,16 @@ class Game:
         self.accumulated_time = 0.0
         sim_width = int(1280)
         sim_height = int(720)
-        self.car_sim = CarSim(sim_width=sim_width, sim_height=sim_height, track_file="track-1.png")
+        self.car_sim = CarSim(sim_width=sim_width, sim_height=sim_height, track_file="track-3.png")
 
         # for drawing the car
         car_size = self.car_sim.car.size
         self.car_sprite = create_car_texture(car_size[0], car_size[1])
+
+        self.renderer = Renderer(self.car_sim, self.screen, self.screen_width, self.screen_height)
+
+        # input stuff
+        self.is_mouse_down = False
 
     def play(self):
         start_time = time.perf_counter()
@@ -63,52 +69,14 @@ class Game:
 
     def draw_sim(self):
         # draw the track
-        track_tex = self.car_sim.track_tex.swapaxes(0, 1)
-        grayscale = (track_tex*255).astype(np.uint8)
-        color_tex = np.stack([grayscale]*3, axis=-1)  # convert to RGB
-        track_texture = pg.surfarray.make_surface(color_tex)
-        self.screen.blit(track_texture, (0, 0))
+        self.renderer.draw_track(self.car_sim)
 
         # draw the car
-        x, y = convert_sim_pos_to_screen(
-            self.car_sim.car.position,
-            self.car_sim.sim_width,
-            self.car_sim.sim_height,
-            self.screen_width,
-            self.screen_height
-        )
-        angle_degrees = -np.degrees(self.car_sim.car.dir)  # negative for pygame's y-axis direction
-        rotated_sprite = pg.transform.rotate(self.car_sprite, angle_degrees)
-
-        rect = rotated_sprite.get_rect(center=(x, y))
-        self.screen.blit(rotated_sprite, rect)
+        self.renderer.draw_car(self.car_sim.car)
 
         # draw sensor lines for debug
-        sensor_points = self.car_sim.car.get_sensor_points()
         sensor_readings = self.car_sim.get_sensor_readings()
-        for i, point in enumerate(sensor_points):
-            dist = sensor_readings[i]
-            direction = point - self.car_sim.car.position
-            direction /= np.linalg.norm(direction)
-            sensor_end = point + direction * dist
-
-            screen_start_point = convert_sim_pos_to_screen(
-                point,
-                self.car_sim.sim_width,
-                self.car_sim.sim_height,
-                self.screen_width,
-                self.screen_height
-            )
-            screen_end_point = convert_sim_pos_to_screen(
-                sensor_end,
-                self.car_sim.sim_width,
-                self.car_sim.sim_height,
-                self.screen_width,
-                self.screen_height
-            )
-
-            pg.draw.line(self.screen, (0, 255, 255), screen_start_point, screen_end_point, 2)
-            pg.draw.circle(self.screen, (255, 0, 0), screen_end_point, 5)
+        self.renderer.draw_sensors(self.car_sim.car, sensor_readings)
 
     def handle_input(self):
         keys = pg.key.get_pressed()
@@ -120,9 +88,14 @@ class Game:
             self.car_sim.reset()
         
         mouse_pressed = pg.mouse.get_pressed()
-        if mouse_pressed[0]:  # Left mouse button
-            mouse_x, mouse_y = pg.mouse.get_pos()
-            print(f"({mouse_x}, {mouse_y})")
+        if not self.is_mouse_down:
+            if mouse_pressed[0]:  # Left mouse button
+                self.is_mouse_down = True
+                mouse_x, mouse_y = pg.mouse.get_pos()
+                print(f"({mouse_x}, {mouse_y})")
+        else:
+            if not mouse_pressed[0]:
+                self.is_mouse_down = False
 
 def create_car_texture(width, height):
     # pygame.SRCALPHA allows for transparency (so the car isn't a black box)

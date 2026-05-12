@@ -49,6 +49,11 @@ class Renderer:
         track_tex = car_sim.track_tex.swapaxes(0, 1)
         grayscale = (track_tex*255).astype(np.uint8)
         color_tex = np.stack([grayscale]*3, axis=-1)  # convert to RGB
+
+        # coloring breadcrumb
+        breadcrumb_mask = track_tex == 2
+        color_tex[breadcrumb_mask] = [255, 0, 0]
+
         track_texture = pg.surfarray.make_surface(color_tex)
         self.screen.blit(track_texture, (0, 0))
 

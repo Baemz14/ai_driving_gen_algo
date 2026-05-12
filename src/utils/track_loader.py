@@ -34,6 +34,7 @@ def load_track(track_name, sim_width, sim_height):
     spawn_angle = 0.0
     car_width = 40
     car_height = 70
+    breadcrumbs = []
     json_path = img_path.with_suffix('.json')
     if json_path.exists():
         with open(json_path, "r") as f:
@@ -43,5 +44,9 @@ def load_track(track_name, sim_width, sim_height):
             spawn_angle = config["spawn_angle"]
             car_width = config["car_width"]
             car_height = config["car_height"]
+            breadcrumbs = config["breadcrumbs"]
 
-    return track_map, (spawn_x, spawn_y), spawn_angle, car_width, car_height
+    for breadcrumb in breadcrumbs:
+        track_map[breadcrumb[1]][breadcrumb[0]] = 2
+
+    return track_map, (spawn_x, spawn_y), spawn_angle, car_width, car_height, breadcrumbs

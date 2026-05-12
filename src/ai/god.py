@@ -1,14 +1,22 @@
 from src.ai.neural_network import NeuralNetwork
 from src.car_simulation.car_sim import CarSim
+from src.gen_logger import GenLogger
 import time
 import numpy as np
 import taichi as ti
 
 class God:
-    def __init__(self, car_sim=CarSim(sim_width=1280, sim_height=720, track_file="track-1.png")):
-        self.population_size = 100
+    def __init__(self, car_sim=CarSim(sim_width=1280, sim_height=720, track_file="track-1.png"), *, conitnue_path=None):
+        self.population_size = 200
         self.populations = []  # List to hold different populations of AIs
         self.sims = []  # List to hold different car simulations
+        self.fit = np.zeros(shape=self.population_size, dtype=np.int32)
+        self.generation_count = 0
+        self.gen_logger = GenLogger()
+
+        # mutation settings
+        self.mutation_rate = 0.5
+        self.mutation_strength = 0.5
 
         # Car Stats
         self.car_w = car_sim.car.size[0]
@@ -41,6 +49,13 @@ class God:
         self.gpu_track_tex = ti.field(dtype=ti.i32, shape=shape) 
         self.gpu_track_tex.from_numpy(car_sim.track_tex)
 
+        #load continue path if not None
+        if conitnue_path is not None:
+            self.load_gen(conitnue_path)
+
+        # breadcrumb fitness multiplier
+        self.BC_MUL = 50
+
     def update_sims(self):
         self.is_over = True
 
@@ -52,6 +67,7 @@ class God:
         assert car_positions.shape == (self.population_size, 2), "car position shape is wong! >:<, esxpected {0} got {1}".format((self.population_size, 2), car_positions.shape)
         assert car_rotations.shape == (self.population_size,), "car rotation shape is wong! >:<, esxpected {0} got {1}".format((self.population_size), car_rotations.shape)
 
+        # still lots of context switching to improve but for now it runs well
         sensor_calc_start = time.perf_counter()
         calc_all_sensor_readings(
             track_tex=self.gpu_track_tex,
@@ -67,8 +83,13 @@ class God:
         )
         self.sensor_calc_time += time.perf_counter() - sensor_calc_start
 
-        for nn, sim, sensor_reading in zip(self.populations, self.sims, all_sensor_readings):
+        for i in range(self.population_size):
+            sim = self.sims[i]
+            sensor_reading = all_sensor_readings[i]
+            nn = self.populations[i]
+
             if sim.is_over:
+                self.fit[i] = sim.update_total + sim.bc_collected * self.BC_MUL
                 continue
             self.is_over = False
             
@@ -79,6 +100,7 @@ class God:
             self.do_something_time += time.perf_counter() - do_something_start
 
             what_to_do = np.argmax(nn_output)
+
             if what_to_do == 0:
                 sim.steer_left() # turn left
             elif what_to_do == 2:
@@ -92,6 +114,77 @@ class God:
         self.is_over = False
         self.sensor_calc_time = 0.0
         self.do_something_time = 0.0
+
+    def new_gen(self):
+        if not self.is_over:
+            return
+        
+        self.reset_sims()
+        self._create_new_gen()
+        self._log_gen()
+        self.fit[:] = 0
+
+    def _log_gen(self):
+        self.gen_logger.log_generation(
+            self.generation_count,
+            self.fit,
+            [survivor.get_dna() for survivor in self.populations[:5]],
+            [all.get_dna() for all in self.populations]
+        )
+        self.generation_count += 1
+
+    def save_gen_log(self):
+        self._log_gen()
+        self.gen_logger.save_to_disk()
+
+    def load_gen(self, filepath):
+        data = np.load(filepath)
+        if data is None:
+            raise FileNotFoundError
+        
+        gen_count = len(data['best_fitness'])
+        all_dnas = data["all_dna"].flatten().reshape(gen_count, -1, 48)
+
+        for i in range(self.population_size) and range(len(all_dnas[-1])):
+            self.populations[i].set_dna(all_dnas[-1][i])
+
+        self.generation_count = data["generation"][-1] + 1
+
+    def _mutate(self, dna: np.ndarray, mutation_rate=0.1, mutation_strentgh=0.05):
+        '''
+        _mutate a dna strand based on the mutation rate and strength
+        
+        :param dna: the dna to _mutate
+        :param mutation_rate: percentage of the value in the dna strand to _mutate
+        :param mutation_strentgh: the maximum value of mutation
+
+        :returns a new _mutated dna strand
+        '''
+        mask = np.random.random(dna.shape) < mutation_rate
+        normal_noise = np.random.normal(0, mutation_strentgh, dna.size)
+
+        dna[mask] += normal_noise[mask]
+        return dna
+    
+    def _create_new_gen(self):
+        sorted_index = np.argsort(self.fit)
+
+        survivor = [self.populations[i] for i in sorted_index[-5:]]
+        children_count = self.population_size-5
+        children_per_survivor = children_count//5
+        survivor_dna = [i.get_dna() for i in survivor]
+        children_dna = [
+            self._mutate(
+                survivor_dna[i//children_per_survivor].copy(), 
+                mutation_rate=self.mutation_rate, 
+                mutation_strentgh=self.mutation_strength
+            ) for i in range(children_count)
+        ]
+
+        for i in range(5):
+            self.populations[i].set_dna(survivor_dna[i])
+        for i in range(5, self.population_size):
+            self.populations[i].set_dna(children_dna[i-5])
 
 @ti.kernel
 def calc_all_sensor_readings(

@@ -1,10 +1,10 @@
 from src.car_simulation.car_sim import CarSim
-from src.ai.neural_network import NeuralNetwork
 from src.renderer import Renderer
 from src.ai.god import God
-import numpy as np
 import pygame as pg
 import time
+import atexit
+from pathlib import Path
 
 class NNSimulation:
     def __init__(self):
@@ -15,11 +15,20 @@ class NNSimulation:
         self.screen = pg.display.set_mode((self.screen_width, self.screen_height))
         self.clock = pg.time.Clock()
 
+        #load settings
+        track = "track-3.png"
+        gen_log_folder = Path(__file__).resolve().parent.parent / "generation_log"
+        files = sorted(gen_log_folder.glob("*.npz"), key=lambda x: x.stat().st_mtime)
+        continue_path = files[-1]
+
         self.accumulated_time = 0.0
-        self.car_sim = CarSim(sim_width=1280, sim_height=720, track_file="track-1.png")
+        self.car_sim = CarSim(sim_width=1280, sim_height=720, track_file=track)
         self.renderer = Renderer(self.car_sim, self.screen, self.screen_width, self.screen_height)
 
-        self.god = God(self.car_sim)
+        self.god = God(self.car_sim, conitnue_path=continue_path)
+        self.FIXED_DT = self.car_sim.FIXED_DT
+        self.update_every_loop = False
+        self.is_x_down = False
 
         # performance log
         self.total_time = 0.0
@@ -27,6 +36,8 @@ class NNSimulation:
         self.total_draw_time = 0.0
         self.logged = False
         self.log_ready = False
+
+        atexit.register(self.god.save_gen_log)
 
     def update_loop(self):
         self.god.update_sims()
@@ -55,9 +66,12 @@ class NNSimulation:
 
             # main update loop
             start_update_time = time.perf_counter()
-            self.accumulated_time += dt
-            while self.accumulated_time >= self.car_sim.FIXED_DT:
-                self.accumulated_time -= self.car_sim.FIXED_DT
+            if not self.update_every_loop:
+                self.accumulated_time += dt
+                while self.accumulated_time >= self.FIXED_DT:
+                    self.accumulated_time -= self.FIXED_DT
+                    self.update_loop()
+            else:
                 self.update_loop()
             self.total_update_time += time.perf_counter() - start_update_time
 
@@ -66,10 +80,11 @@ class NNSimulation:
             self.draw_sim()
             self.total_draw_time += time.perf_counter() - start_draw_time
 
+            if self.god.is_over:
+                self.god.new_gen()
+
             # flip() the display to put your work on screen
             pg.display.flip()
-
-            self.clock.tick(60)  # limits FPS
 
             if self.log_ready:
                 self.log_performance()
@@ -90,6 +105,25 @@ class NNSimulation:
             self.total_time = 0.0
             self.total_update_time = 0.0
             self.total_draw_time = 0.0
+
+        if keys[pg.K_SPACE]:
+            self.god.new_gen()
+
+            self.logged = False
+            self.accumulated_time = 0.0
+
+            # reset performance log
+            self.total_time = 0.0
+            self.total_update_time = 0.0
+            self.total_draw_time = 0.0
+        
+        if not self.is_x_down:
+            if keys[pg.K_x]:
+                self.is_x_down = True
+                self.update_every_loop = not self.update_every_loop
+        else:
+            if not keys[pg.K_x]:
+                self.is_x_down = False
 
     def draw_sim(self):
         # draw the track

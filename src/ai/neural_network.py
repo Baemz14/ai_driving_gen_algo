@@ -22,5 +22,29 @@ class NeuralNetwork:
 
         return output
     
+    def get_dna(self):
+        dna_w1 = self.weight1.flatten()
+        dna_b1 = self.bias1.flatten()
+        dna_w2 = self.weight2.flatten()
+        dna_b2 = self.bias2.flatten()
+
+        return np.concatenate((dna_w1, dna_b1, dna_w2, dna_b2))
+    
+    def set_dna(self, dna: np.ndarray):
+        size_w1 = self.weight1.size
+        size_b1 = self.bias1.size
+        size_w2 = self.weight2.size
+        size_b2 = self.bias2.size
+
+        starts = 0
+        self.weight1 = dna[0: size_w1].reshape(self.weight1.shape)
+        starts += size_w1
+        self.bias1 = dna[starts: starts + size_b1].reshape(self.bias1.shape)
+        starts += size_b1
+        self.weight2 = dna[starts: starts + size_w2].reshape(self.weight2.shape)
+        starts += size_w2
+        self.bias2 = dna[starts: starts + size_b2].reshape(self.bias2.shape)
+
+    
 def sigmoid(x):
     return 1 / (1 + np.exp(-x))
