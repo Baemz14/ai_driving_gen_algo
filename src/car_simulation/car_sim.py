@@ -52,7 +52,7 @@ class CarSim:
         if self.collision_check():
             self.is_over = True
 
-        self.breadcrumbs_collision()
+        #self.breadcrumbs_collision()
 
     def collision_check(self):
         """

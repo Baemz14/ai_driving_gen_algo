@@ -46,3 +46,11 @@ the simulation is getting slower with 200 cars. Theres a lot of ontext switching
 
 ### fitness loss with lower population
 i thought i fixed it. oh well.
+
+---
+## 13/5/2026 - for github post
+
+this project is fine theres so many constext switching between the gpu and cpu that the training sim is only limited to 100 agents, the code is also pretty messy, if im gonna improve this ai ill do another project
+
+### The ai learning hardest track (turned off breadcrumbs cuz it was slow)
+![learning](media/car_training.gif)
